@@ -1,9 +1,9 @@
 // 只快取 App 本身的檔案；資料請求（Apps Script）一律走網路
-const VERSION = 'myfin-v2';
+const VERSION = 'myfin-v3';
 const ASSETS = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -20,7 +20,7 @@ self.addEventListener('fetch', (e) => {
   e.respondWith(
     caches.open(VERSION).then(async (cache) => {
       const cached = await cache.match(e.request, { ignoreSearch: true });
-      const network = fetch(e.request).then((res) => {
+      const network = fetch(e.request, { cache: 'no-cache' }).then((res) => {
         if (res.ok) cache.put(e.request, res.clone());
         return res;
       }).catch(() => cached);
