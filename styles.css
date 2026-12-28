@@ -180,7 +180,8 @@ label.f { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 4
 }
 .sheet .grip { width: 38px; height: 5px; border-radius: 9px; background: var(--line); margin: 0 auto 10px; }
 .sheet h3 { margin: 0 0 6px; font-size: 18px; display: flex; justify-content: space-between; align-items: center; }
-.sheet h3 button { border: 0; background: none; color: var(--muted); font-size: 15px; }
+.sheet h3 button { border: 0; background: var(--line); color: var(--ink); font-size: 16px; font-weight: 600; padding: 9px 18px; border-radius: 999px; min-height: 40px; }
+.sheet h3 button:active { opacity: .6; }
 .section { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 6px; }
 .section > b { font-size: 15px; }
 @keyframes up { from { transform: translateY(40px); opacity: .4; } }
