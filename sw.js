@@ -1,5 +1,5 @@
 // 只快取 App 本身的檔案；資料請求（Apps Script）一律走網路
-const VERSION = 'myfin-v11';
+const VERSION = 'myfin-v12';
 const ASSETS = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {

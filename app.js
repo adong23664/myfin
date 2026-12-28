@@ -804,8 +804,8 @@ function renderStmt() {
       </div>
       ${r.crop ? `<img src="${r.crop.toDataURL()}" alt="" style="display:block;max-width:100%;height:28px;margin:6px 0;background:#fff;border-radius:4px">` : ''}
       <div style="display:flex;gap:6px;align-items:center;margin:4px 0">
-        <input class="in" data-stmt-name="${r.i}" value="${esc(r.name)}" placeholder="店名（看上面的截圖）" style="margin:0;flex:1;min-width:0;width:auto">
-        ${r.name ? `<a class="btn ghost" style="flex:none;width:auto;margin:0;padding:10px 12px;font-size:14px;text-decoration:none;white-space:nowrap" target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent(r.name.split(/[-－—–]/)[0] + ' ' + (r.name.split(/[-－—–]/)[1] || ''))}">🔍 查</a>` : ''}
+        <input class="in" data-stmt-name="${r.i}" value="${esc(r.name)}" placeholder="記帳名稱（看上面的截圖填）" style="margin:0;flex:1;min-width:0;width:auto;padding:8px 10px;font-size:15px">
+        ${r.name ? `<a aria-label="上網查這家店" style="flex:none;font-size:18px;line-height:1;padding:6px;text-decoration:none" target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent(r.name.split(/[-－—–]/)[0] + ' ' + (r.name.split(/[-－—–]/)[1] || ''))}">🔍</a>` : ''}
       </div>
       ${catSel(r)}
     </div>`).join('')}
