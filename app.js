@@ -367,7 +367,47 @@ function openSheet(html) {
   wrap.hidden = false;
   $('.sheet', wrap).scrollTop = 0;
 }
-function closeSheet() { $('#sheet').hidden = true; }
+function closeSheet() {
+  const s = $('#sheet .sheet');
+  if (s) { s.style.transition = ''; s.style.transform = ''; }
+  $('#sheet').hidden = true;
+}
+
+// 往下滑關閉：內容已經捲到最上面時，手指往下拉超過 90px（或快速下滑）就關掉
+(function swipeToClose() {
+  let y0 = 0, t0 = 0, dy = 0, drag = false, ok = false;
+  document.addEventListener('touchstart', (e) => {
+    const s = e.target.closest?.('#sheet .sheet');
+    ok = !!s && s.scrollTop <= 0 && !e.target.closest('select');
+    drag = false; dy = 0; y0 = e.touches[0].clientY; t0 = Date.now();
+  }, { passive: true });
+  document.addEventListener('touchmove', (e) => {
+    if (!ok) return;
+    const s = $('#sheet .sheet');
+    dy = e.touches[0].clientY - y0;
+    if (!drag) {
+      if (dy > 8 && s.scrollTop <= 0) { drag = true; document.activeElement?.blur?.(); }
+      else if (dy < -4) { ok = false; return; } // 往上滑＝捲內容，不處理
+      else return;
+    }
+    e.preventDefault();
+    s.style.transition = 'none';
+    s.style.transform = `translateY(${Math.max(0, dy)}px)`;
+  }, { passive: false });
+  document.addEventListener('touchend', () => {
+    if (!drag) return;
+    drag = false;
+    const s = $('#sheet .sheet');
+    const fast = dy > 40 && dy / (Date.now() - t0) > 0.5;
+    s.style.transition = 'transform .2s ease-out';
+    if (dy > 90 || fast) {
+      s.style.transform = 'translateY(100%)';
+      setTimeout(closeSheet, 180);
+    } else {
+      s.style.transform = '';
+    }
+  });
+})();
 
 const catChips = (sel, group = 'cat') => `<div class="chips" data-group="${group}">${CATS.map(([n, e]) => `<button class="chip ${n === sel ? 'on' : ''}" data-act="pick" data-val="${n}">${e} ${n}</button>`).join('')}</div>`;
 const picked = (group) => $(`#sheet .chips[data-group="${group}"] .chip.on`)?.dataset.val || '';
