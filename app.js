@@ -711,6 +711,7 @@ function openStmt() {
 }
 
 async function runStmt(data, period) {
+  stmtOcrRaw = [];
   const pw = $('#stmtPw').value.trim();
   if ($('#stmtRememberPw').checked && pw) localStorage.setItem('myfin:pdfpw', pw); else localStorage.removeItem('myfin:pdfpw');
   const out = $('#stmtOut');
@@ -738,19 +739,10 @@ async function runStmt(data, period) {
       const withCrop = miss.filter((r) => r.crop);
       if (withCrop.length) {
         try {
-          const png = stackCrops(withCrop);
-          let text;
-          try { ({ text } = await api('ocr', { png })); } catch (e) { ({ text } = await api('ocr', { png })); } // 網路偶爾斷一次，重試一次
-          const byNum = {};
-          // OCR 回來是「#n」一行、店名在下一行；把每個標籤後面的文字收到下一個標籤為止
-          let cur = 0;
-          String(text).split(/\r?\n/).forEach((l) => {
-            const m = l.match(/^\s*#\s*(\d+)\s*(.*)$/);
-            if (m) { cur = Number(m[1]); l = m[2]; }
-            l = l.trim();
-            if (cur && l && !/^_+$/.test(l) && l.length > (byNum[cur] || '').length) byNum[cur] = l; // 同一標籤下有雜字時取最長那行
-          });
-          withCrop.forEach((r, k) => { if (byNum[k + 1]) r.ocr = cleanOcr(byNum[k + 1]); });
+          await ocrInto(withCrop);
+          // 第一輪沒讀到的，單獨再拼一張讀一次（筆數少，比較不會讀錯行）
+          const again = withCrop.filter((r) => !r.ocr);
+          if (again.length && again.length < withCrop.length) await ocrInto(again);
           const hints = await api('stmtHints', { names: withCrop.map((r) => r.ocr || r.merchant) });
           withCrop.forEach((r, k) => { r.hint = hints.results[k]; });
         } catch (e) { console.warn('OCR 失敗', e); }
@@ -759,6 +751,27 @@ async function runStmt(data, period) {
     renderStmt();
   } finally { setBusy(-1); }
 }
+
+// 把一批截圖拼起來送 OCR，讀到的店名寫回 r.ocr；原文留在 stmt.ocrRaw 方便除錯
+async function ocrInto(list) {
+  const png = stackCrops(list);
+  let text;
+  try { ({ text } = await api('ocr', { png })); } catch (e) { ({ text } = await api('ocr', { png })); } // 網路偶爾斷一次，重試一次
+  stmtOcrRaw.push(String(text));
+  const byNum = {};
+  // OCR 回來是「#n」一行、店名在下一行；把每個標籤後面的文字收到下一個標籤為止。
+  // 標籤可能被讀成全形「＃２」，數字也可能是全形
+  let cur = 0;
+  String(text).split(/\r?\n/).forEach((l) => {
+    l = l.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+    const m = l.match(/^\s*[#＃]\s*(\d+)\s*(.*)$/);
+    if (m) { cur = Number(m[1]); l = m[2]; }
+    l = l.trim();
+    if (cur && l && !/^_+$/.test(l) && l.length > (byNum[cur] || '').length) byNum[cur] = l; // 同一標籤下有雜字時取最長那行
+  });
+  list.forEach((r, k) => { if (byNum[k + 1]) r.ocr = cleanOcr(byNum[k + 1]); });
+}
+let stmtOcrRaw = [];
 
 function renderStmt() {
   const R = stmt.rows.map((r, i) => {
@@ -791,8 +804,8 @@ function renderStmt() {
       </div>
       ${r.crop ? `<img src="${r.crop.toDataURL()}" alt="" style="display:block;max-width:100%;height:28px;margin:6px 0;background:#fff;border-radius:4px">` : ''}
       <div style="display:flex;gap:6px;align-items:center;margin:4px 0">
-        <input class="in" data-stmt-name="${r.i}" value="${esc(r.name)}" placeholder="店名（看上面的截圖）" style="margin:0;flex:1">
-        ${r.name ? `<a class="btn ghost" style="flex:none;padding:8px 10px" target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent(r.name.split(/[-－—–]/)[0] + ' ' + (r.name.split(/[-－—–]/)[1] || ''))}">🔍 查</a>` : ''}
+        <input class="in" data-stmt-name="${r.i}" value="${esc(r.name)}" placeholder="店名（看上面的截圖）" style="margin:0;flex:1;min-width:0;width:auto">
+        ${r.name ? `<a class="btn ghost" style="flex:none;width:auto;margin:0;padding:10px 12px;font-size:14px;text-decoration:none;white-space:nowrap" target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent(r.name.split(/[-－—–]/)[0] + ' ' + (r.name.split(/[-－—–]/)[1] || ''))}">🔍 查</a>` : ''}
       </div>
       ${catSel(r)}
     </div>`).join('')}
@@ -800,7 +813,9 @@ function renderStmt() {
     ${hit.length ? `<details style="margin-top:12px"><summary class="hint">已經記過的 ${hit.length} 筆</summary>
       ${hit.map((r) => `<div class="hint" style="padding:4px 0">${md(r.date)} ${fmt(r.amount)} → ${esc(r.matched.merchant || r.matched.category)}（${esc(SOURCES[r.matched.source] || r.matched.source)}）</div>`).join('')}
     </details>` : ''}
-    ${stmt.skipped.length ? `<p class="hint">另外有 ${stmt.skipped.length} 筆繳款／退款沒有算進去。</p>` : ''}`;
+    ${stmt.skipped.length ? `<p class="hint">另外有 ${stmt.skipped.length} 筆繳款／退款沒有算進去。</p>` : ''}
+    ${stmtOcrRaw.length ? `<details style="margin-top:8px"><summary class="hint">店名辨識：${miss.filter((r) => r.name).length}／${miss.length} 筆有讀到（點開看辨識原文）</summary>
+      <pre class="hint" style="white-space:pre-wrap;font-size:12px">${esc(stmtOcrRaw.join('\n=====\n'))}</pre></details>` : ''}`;
 }
 
 // ================= 動作 =================
