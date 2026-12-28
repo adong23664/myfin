@@ -3,10 +3,10 @@
 // ================= 常數 =================
 const CATS = [
   ['餐飲', '🍜'], ['超商', '🏪'], ['日用品', '🧻'], ['交通', '🚇'], ['停車', '🅿️'], ['購物', '🛍️'],
-  ['娛樂', '🎬'], ['訂閱', '🔁'], ['居家', '🏠'], ['醫療', '💊'], ['社交', '🎁'], ['其他', '📦'],
+  ['娛樂', '🎬'], ['訂閱', '🔁'], ['居家', '🏠'], ['醫療', '💊'], ['社交', '🎁'], ['寵物', '🐱'], ['其他', '📦'], ['信用卡帳單', '💳'],
 ];
 const EMO = Object.fromEntries(CATS);
-const SOURCES = { applepay: 'Apple Pay', cash: '現金', linepay: 'LINE Pay', jkopay: '街口', card: '信用卡', manual: '手動', other: '其他' };
+const SOURCES = { applepay: 'Apple Pay', cash: '現金', linepay: 'LINE Pay', jkopay: '街口', card: '信用卡', manual: '手動', import: '匯入', other: '其他' };
 const ADD_SOURCES = ['cash', 'linepay', 'jkopay', 'card', 'other'];
 const KINDS = ['訂閱', '年費', '分期', '其他固定'];
 
