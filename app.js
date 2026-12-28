@@ -701,12 +701,12 @@ function openStmt() {
   openSheet(`
     <h3>信用卡帳單對帳 <button data-close>關閉</button></h3>
     <p class="hint">選一期帳單，輸入 PDF 密碼（身分證字號，英文大寫）。解密只在這台手機上進行。</p>
+    <label class="f">PDF 密碼</label>
+    <input class="in" id="stmtPw" type="password" autocapitalize="characters" autocomplete="off" value="${esc(localStorage.getItem('myfin:pdfpw') || '')}">
+    <label class="hint" style="display:flex;gap:6px;align-items:center;margin-bottom:10px"><input type="checkbox" id="stmtRememberPw" ${localStorage.getItem('myfin:pdfpw') ? 'checked' : ''}> 在這台裝置記住密碼</label>
     <button class="btn" data-act="stmtGmail">從 Gmail 讀取帳單</button>
     <div id="stmtList"></div>
     <label class="btn ghost" style="display:block;text-align:center">或選擇 PDF 檔案<input type="file" id="stmtFile" accept="application/pdf" hidden></label>
-    <label class="f">PDF 密碼</label>
-    <input class="in" id="stmtPw" type="password" autocapitalize="characters" autocomplete="off" value="${esc(localStorage.getItem('myfin:pdfpw') || '')}">
-    <label class="hint" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="stmtRememberPw" ${localStorage.getItem('myfin:pdfpw') ? 'checked' : ''}> 在這台裝置記住密碼</label>
     <div id="stmtOut"></div>`);
 }
 
@@ -932,7 +932,7 @@ const actions = {
       const { statements } = await api('stmtList');
       box.innerHTML = statements.length ? statements.map((s) => `<button class="tx" data-act="stmtPick" data-id="${s.id}" data-period="${s.period}">
         <span class="ico">💳</span><span style="min-width:0"><div class="m">${s.period.slice(0, 3)} 年 ${Number(s.period.slice(3))} 月帳單</div><div class="sub">${s.date} 寄出${s.done ? ` · ${s.done} 已對帳` : ''}</div></span>
-        <span class="a">${s.done ? '✓' : '對帳'}</span></button>`).join('') : '<p class="hint">Gmail 裡找不到中信電子帳單</p>';
+        <span class="stmt-go ${s.done ? 'done' : ''}">${s.done ? '✓ 再對一次' : '對帳 ›'}</span></button>`).join('') : '<p class="hint">Gmail 裡找不到中信電子帳單</p>';
     } catch (e) { box.innerHTML = `<p class="hint">讀取失敗：${esc(e.message)}</p>`; }
   },
   async stmtPick(el) {

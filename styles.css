@@ -192,3 +192,7 @@ label.f { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 4
 @keyframes slide { from { background-position: -50% 0; } to { background-position: 150% 0; } }
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--safe-b) + 150px); z-index: 40; background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 12px; font-size: 14px; max-width: 86vw; text-align: center; }
 .offline { background: var(--warn-soft); color: var(--warn); font-size: 13px; padding: 8px 12px; border-radius: 10px; margin-bottom: 12px; }
+
+/* 對帳清單：每期帳單右邊的「對帳」按鈕 */
+.stmt-go { flex: none; margin-left: auto; background: var(--accent); color: #fff; font-weight: 700; font-size: 15px; padding: 9px 16px; border-radius: 999px; white-space: nowrap; }
+.stmt-go.done { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
