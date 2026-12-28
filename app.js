@@ -466,7 +466,7 @@ function openTx(id) {
     <p class="hint">來源：${esc(SOURCES[t.source] || t.source)}${t.card ? ` · ${esc(t.card)}` : ''}</p>
     <button class="btn" data-act="saveTx" data-id="${id}">儲存</button>
     <div class="section"><b>分期付款</b>${instSec}</div>
-    <button class="btn danger" data-act="deleteTx" data-id="${id}">刪除這筆</button>`);
+    <button class="btn danger" data-act="deleteTx" data-id="${id}">🗑 刪除這筆</button>`);
 }
 
 function openSplit(id) {
@@ -899,7 +899,7 @@ const actions = {
     } catch { el.disabled = false; }
   },
   async deleteTx(el) {
-    if (el.dataset.confirm !== '1') { el.dataset.confirm = '1'; el.textContent = '再按一次確認刪除'; return; }
+    if (el.dataset.confirm !== '1') { el.dataset.confirm = '1'; el.textContent = '⚠️ 再按一次確認刪除'; el.classList.add('confirm'); return; }
     await mutate('delete', { id: el.dataset.id }, '已刪除').catch(() => {});
     closeSheet();
   },
@@ -999,7 +999,7 @@ const actions = {
     try { await mutate('saveRecurring', { item }, '已儲存'); closeSheet(); } catch { el.disabled = false; }
   },
   async deleteRecurring(el) {
-    if (el.dataset.confirm !== '1') { el.dataset.confirm = '1'; el.textContent = '再按一次確認刪除'; return; }
+    if (el.dataset.confirm !== '1') { el.dataset.confirm = '1'; el.textContent = '⚠️ 再按一次確認刪除'; el.classList.add('confirm'); return; }
     await mutate('deleteRecurring', { id: el.dataset.id }, '已刪除').catch(() => {});
     closeSheet();
   },

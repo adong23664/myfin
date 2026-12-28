@@ -117,7 +117,9 @@ main {
 /* ---------- buttons & forms ---------- */
 .btn { display: block; width: 100%; border: 0; border-radius: 12px; padding: 13px; font-weight: 600; background: var(--accent); color: #fff; margin-top: 12px; }
 .btn.ghost { background: var(--bg); color: var(--ink); }
-.btn.danger { background: none; color: var(--bad); }
+.btn.danger { background: var(--bad-soft); color: var(--bad); border: 1.5px solid var(--bad); font-size: 16px; font-weight: 700; margin-top: 18px; }
+.btn.danger.confirm { background: var(--bad); color: #fff; animation: shake .3s; }
+@keyframes shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
 .btn.small { display: inline-block; width: auto; padding: 6px 12px; font-size: 14px; margin: 0; border-radius: 9px; }
 .btn:disabled { opacity: .5; }
 .link { background: none; border: 0; color: var(--accent); padding: 0; font-size: 14px; white-space: nowrap; }
