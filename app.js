@@ -743,7 +743,10 @@ function renderStmt() {
         <b class="num">${fmt(r.amount)}</b>
       </div>
       ${r.crop ? `<img src="${r.crop.toDataURL()}" alt="" style="display:block;max-width:100%;height:28px;margin:6px 0;background:#fff;border-radius:4px">` : ''}
-      <input class="in" data-stmt-name="${r.i}" value="${esc(r.name)}" placeholder="店名（看上面的截圖）" style="margin:4px 0">
+      <div style="display:flex;gap:6px;align-items:center;margin:4px 0">
+        <input class="in" data-stmt-name="${r.i}" value="${esc(r.name)}" placeholder="店名（看上面的截圖）" style="margin:0;flex:1">
+        ${r.name ? `<a class="btn ghost" style="flex:none;padding:8px 10px" target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent(r.name.split(/[-－—–]/)[0] + ' ' + (r.name.split(/[-－—–]/)[1] || ''))}">🔍 查</a>` : ''}
+      </div>
       ${catSel(r)}
     </div>`).join('')}
     <button class="btn" data-act="stmtImport">補進勾選的項目</button>` : '<p class="hint">全部都記過了 👍</p>'}
