@@ -336,6 +336,11 @@ function settingsView() {
     <div style="display:flex;gap:8px"><input class="in num" id="budgetIn" inputmode="numeric" value="${d ? d.budget : 40000}"><button class="btn small" data-act="saveBudget" style="flex:none">儲存</button></div>
   </div>
   <div class="card">
+    <h2>信用卡帳單對帳</h2>
+    <p class="hint">讀取中信電子帳單，找出沒記到的消費（實體刷卡、網購、LINE Pay、街口、訂閱），一鍵補進來。</p>
+    <button class="btn" data-act="openStmt">開始對帳</button>
+  </div>
+  <div class="card">
     <h2>連線</h2>
     ${cfgForm()}
   </div>
@@ -502,6 +507,252 @@ function updateRecForm() {
   $('#recCalc').textContent = amt ? `每月計入 ${fmt(monthly)}` : '';
 }
 
+// ================= 信用卡帳單對帳 =================
+// PDF 在手機上用 pdf.js 解密與解析；密碼只存在這台裝置（可選），不會送到後端。
+const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/';
+let pdfjsLib = null;
+const stmt = { period: '', rows: [], results: [], skipped: [] };
+
+async function loadPdfjs() {
+  if (!pdfjsLib) {
+    pdfjsLib = await import(PDFJS + 'build/pdf.min.mjs');
+    pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'build/pdf.worker.min.mjs';
+  }
+  return pdfjsLib;
+}
+
+// 民國 115/12/04 → 2026-12-04
+const rocDate = (s) => { const [y, m, d] = s.split('/'); return `${Number(y) + 1911}-${m}-${d}`; };
+
+// 把 PDF 的文字依座標排成一行一行（保留位置，之後要截圖店名）
+async function pdfRead(data, password) {
+  const lib = await loadPdfjs();
+  const doc = await lib.getDocument({ data, password, cMapUrl: PDFJS + 'cmaps/', cMapPacked: true, isEvalSupported: false }).promise;
+  const lines = [];
+  for (let p = 1; p <= doc.numPages; p++) {
+    const tc = await (await doc.getPage(p)).getTextContent();
+    const rows = [];
+    tc.items.forEach((it) => {
+      if (!it.str || !it.str.trim()) return;
+      const x = it.transform[4], y = it.transform[5];
+      let row = rows.find((r) => Math.abs(r.y - y) < 2.5);
+      if (!row) rows.push((row = { y, items: [] }));
+      row.items.push({ x, w: it.width, s: it.str.trim(), h: Math.abs(it.transform[3]) || 8 });
+    });
+    rows.sort((a, b) => b.y - a.y).forEach((r) => {
+      r.items.sort((a, b) => a.x - b.x);
+      let s = '', end = null;
+      r.items.forEach((it) => {
+        if (end !== null) s += it.x - end > it.h * 0.25 ? ' ' : '';
+        s += it.s;
+        end = it.x + it.w;
+      });
+      lines.push({ text: s.replace(/\s+/g, ' ').trim(), page: p, y: r.y, items: r.items });
+    });
+  }
+  return { doc, lines };
+}
+
+// 「L O U I S A」這種一字一格的名稱合回來
+function tidyName(s) {
+  const toks = s.trim().split(' ').filter(Boolean);
+  const out = [];
+  let run = '';
+  toks.forEach((t) => {
+    if (t.length === 1) { run += t; return; }
+    if (run) { out.push(run); run = ''; }
+    out.push(t);
+  });
+  if (run) out.push(run);
+  return out.join(' ');
+}
+
+// 中信帳單：中文是 Type3 字型，PDF 只讀得到英數字。日期、金額、卡號、Apple Pay 標記（A）照樣可靠。
+function parseStatement(lines) {
+  const D = '(\\d{3}/\\d{2}/\\d{2})';
+  const re = new RegExp(`^${D} ${D}(?: (.*?))? (-?[\\d,]+) (\\d{4})(?: ([A-Z]{2}))?(?: ${D})?(?: ([A-Z]{3}) ([\\d,.]+))?$`);
+  const rows = [], skipped = [];
+  let period = '', newCharges = 0;
+  lines.forEach((ln) => {
+    const l = typeof ln === 'string' ? ln : ln.text;
+    const pm = l.match(/(\d{3})年\s*(\d{1,2})月/);
+    if (!period && pm) period = pm[1] + pad(pm[2]);
+    // 帳單摘要列：結帳日 上期 本期新增 循環息 已繳 調整 應繳
+    const sm = l.match(/^(\d{3})\/(\d{2})\/\d{2} ([\d,]+) ([\d,]+) [\d,]+ [\d,]+ -?[\d,]+ [+-]?[\d,]+$/);
+    if (sm) { newCharges = parseNum(sm[4]); if (!period) period = sm[1] + sm[2]; return; }
+    const m = l.match(re);
+    if (!m) return;
+    const raw = (m[3] || '').trim();
+    const applepay = raw === 'A' || / A$/.test(raw);
+    const name = tidyName(applepay ? raw.slice(0, -1) : raw).replace(/股份有限公司|有限公司/g, '').trim();
+    const amount = parseNum(m[4]) * (m[4].startsWith('-') ? -1 : 1);
+    const date = rocDate(m[1]);
+    const prev = rows[rows.length - 1];
+    if (amount <= 0) { skipped.push({ date, name, amount }); return; }
+    // 國外交易手續費（沒有消費地、緊接在國外消費後面）併到前一筆
+    if (!m[6] && !m[8] && prev && prev.foreign && !applepay) { prev.amount += amount; prev.fee = (prev.fee || 0) + amount; return; }
+    rows.push({ date, amount, merchant: name, applepay, foreign: m[8] ? `${m[8]} ${m[9]}` : '', line: typeof ln === 'string' ? null : ln, d2: m[2] });
+  });
+  return { period, rows, skipped, newCharges };
+}
+
+// 把每一筆的「店名」那一塊從 PDF 截出來：一張張小圖給畫面顯示，再拼成一張大圖送去 OCR
+async function cropNames(doc, rows) {
+  const SCALE = 3;
+  const pages = {};
+  for (const r of rows) {
+    if (!r.line) continue;
+    const pg = r.line.page;
+    if (!pages[pg]) {
+      const page = await doc.getPage(pg);
+      const vp = page.getViewport({ scale: SCALE });
+      const cv = document.createElement('canvas');
+      cv.width = vp.width; cv.height = vp.height;
+      await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+      pages[pg] = { cv, vp };
+    }
+    const { cv, vp } = pages[pg];
+    const it = r.line.items;
+    const d2 = it.find((x, i) => i > 0 && /^\d{3}\/\d{2}\/\d{2}$/.test(x.s));
+    const amt = it.find((x) => x.s.replace(/,/g, '') === String(r.amount - (r.fee || 0)) || x.s === fmt(r.amount - (r.fee || 0)));
+    const h = it[0].h;
+    const x0 = d2 ? d2.x + d2.w + 2 : it[0].x + 80, x1 = amt ? amt.x - 4 : x0 + 160;
+    const [a, b, c, d] = vp.convertToViewportRectangle([x0, r.line.y - h * 0.35, x1, r.line.y + h * 1.05]);
+    const sx = Math.min(a, c), sy = Math.min(b, d), sw = Math.abs(c - a), sh = Math.abs(d - b);
+    const out = document.createElement('canvas');
+    out.width = sw; out.height = sh;
+    out.getContext('2d').drawImage(cv, sx, sy, sw, sh, 0, 0, sw, sh);
+    r.crop = out;
+  }
+}
+
+// OCR 結果整理：去掉結尾的 Apple Pay「A」、公司字尾、中文字之間多出來的空白
+function cleanOcr(t) {
+  // 結尾的 Apple Pay「A」：有空白，或直接黏在中文／括號後面
+  return t.replace(/\s+A$/, '').replace(/([\u4e00-\u9fff）)])A$/, '$1').replace(/股份有限公司?|股份有限公|有限公司/g, '')
+    .replace(/([\u4e00-\u9fff（）－])\s+(?=[\u4e00-\u9fff（）－])/g, '$1').replace(/\s+/g, ' ').trim();
+}
+
+// 拼成一張：每行前面畫上「#編號」，OCR 回來再依編號對回去
+function stackCrops(list) {
+  // 每筆：「#k」標籤獨立一行，下方放店名截圖，再留大段空白，OCR 才不會把相鄰兩筆讀成同一行
+  const ch = Math.max(...list.map((r) => r.crop.height)), fs = Math.max(24, Math.round(ch * 0.6));
+  const H = fs + 16 + ch + 50, W = Math.max(300, ...list.map((r) => r.crop.width)) + 40;
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H * list.length;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+  g.fillStyle = '#000'; g.font = `bold ${fs}px Arial`; g.textBaseline = 'top';
+  list.forEach((r, k) => {
+    g.fillText(`#${k + 1}`, 20, H * k + 8);
+    g.drawImage(r.crop, 20, H * k + fs + 16);
+  });
+  return cv.toDataURL('image/png').split(',')[1];
+}
+
+function openStmt() {
+  openSheet(`
+    <h3>信用卡帳單對帳 <button data-close>關閉</button></h3>
+    <p class="hint">選一期帳單，輸入 PDF 密碼（身分證字號，英文大寫）。解密只在這台手機上進行。</p>
+    <button class="btn" data-act="stmtGmail">從 Gmail 讀取帳單</button>
+    <div id="stmtList"></div>
+    <label class="btn ghost" style="display:block;text-align:center">或選擇 PDF 檔案<input type="file" id="stmtFile" accept="application/pdf" hidden></label>
+    <label class="f">PDF 密碼</label>
+    <input class="in" id="stmtPw" type="password" autocapitalize="characters" autocomplete="off" value="${esc(localStorage.getItem('myfin:pdfpw') || '')}">
+    <label class="hint" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="stmtRememberPw" ${localStorage.getItem('myfin:pdfpw') ? 'checked' : ''}> 在這台裝置記住密碼</label>
+    <div id="stmtOut"></div>`);
+}
+
+async function runStmt(data, period) {
+  const pw = $('#stmtPw').value.trim();
+  if ($('#stmtRememberPw').checked && pw) localStorage.setItem('myfin:pdfpw', pw); else localStorage.removeItem('myfin:pdfpw');
+  const out = $('#stmtOut');
+  const say = (t) => { out.innerHTML = `<p class="hint">${t}</p>`; };
+  say('解密與解析中…');
+  setBusy(1);
+  try {
+    let doc, lines;
+    try {
+      ({ doc, lines } = await pdfRead(data, pw));
+    } catch (e) {
+      return say(/password/i.test(e.name + e.message) ? '密碼不對，請再確認（身分證字號，英文大寫）' : '讀不了這個 PDF：' + esc(e.message));
+    }
+    const p = parseStatement(lines);
+    if (!p.rows.length) return say('這份 PDF 裡找不到消費明細。是中信信用卡電子帳單嗎？');
+    Object.assign(stmt, { period: period || p.period, rows: p.rows, skipped: p.skipped, newCharges: p.newCharges });
+    say('比對已記錄的消費…');
+    try { stmt.results = (await api('stmtMatch', { rows: p.rows.map(({ date, amount, merchant }) => ({ date, amount, merchant })) })).results; }
+    catch (e) { return say('比對失敗：' + esc(e.message)); }
+    // 沒對到的才需要店名：截圖 + OCR
+    const miss = p.rows.filter((r, i) => !stmt.results[i].matched);
+    if (miss.length) {
+      say(`找到 ${miss.length} 筆漏記，正在辨識店名…`);
+      try { await cropNames(doc, miss); } catch (e) { console.warn(e); }
+      const withCrop = miss.filter((r) => r.crop);
+      if (withCrop.length) {
+        try {
+          const png = stackCrops(withCrop);
+          let text;
+          try { ({ text } = await api('ocr', { png })); } catch (e) { ({ text } = await api('ocr', { png })); } // 網路偶爾斷一次，重試一次
+          const byNum = {};
+          // OCR 回來是「#n」一行、店名在下一行；把每個標籤後面的文字收到下一個標籤為止
+          let cur = 0;
+          String(text).split(/\r?\n/).forEach((l) => {
+            const m = l.match(/^\s*#\s*(\d+)\s*(.*)$/);
+            if (m) { cur = Number(m[1]); l = m[2]; }
+            l = l.trim();
+            if (cur && l && !/^_+$/.test(l) && l.length > (byNum[cur] || '').length) byNum[cur] = l; // 同一標籤下有雜字時取最長那行
+          });
+          withCrop.forEach((r, k) => { if (byNum[k + 1]) r.ocr = cleanOcr(byNum[k + 1]); });
+          const hints = await api('stmtHints', { names: withCrop.map((r) => r.ocr || r.merchant) });
+          withCrop.forEach((r, k) => { r.hint = hints.results[k]; });
+        } catch (e) { console.warn('OCR 失敗', e); }
+      }
+    }
+    renderStmt();
+  } finally { setBusy(-1); }
+}
+
+function renderStmt() {
+  const R = stmt.rows.map((r, i) => {
+    const res = stmt.results[i] || {};
+    const name = r.hint?.name || r.ocr || res.name || r.merchant || '';
+    const category = r.hint?.category || res.category || '';
+    return { ...r, matched: res.matched, name, category, i };
+  });
+  const miss = R.filter((r) => !r.matched), hit = R.filter((r) => r.matched);
+  const total = sum(R.map((r) => r.amount));
+  const check = stmt.newCharges
+    ? total === stmt.newCharges ? `<p class="hint">✓ 合計和帳單「本期新增」${fmt(stmt.newCharges)} 相符</p>`
+      : `<p class="hint">⚠️ 解析合計 ${fmt(total)}，帳單「本期新增」是 ${fmt(stmt.newCharges)}，可能有幾筆沒讀到</p>`
+    : '';
+  const catSel = (r) => `<select class="in" data-stmt-cat="${r.i}" style="padding:6px;font-size:14px">
+    <option value="">待分類</option>${CATS.filter(([n]) => n !== '信用卡帳單').map(([n, e]) => `<option ${n === r.category ? 'selected' : ''} value="${n}">${e} ${n}</option>`).join('')}</select>`;
+  const md = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`;
+  $('#stmtOut').innerHTML = `
+    <div class="card" style="margin-top:12px">
+      <h2>${stmt.period ? `${stmt.period.slice(0, 3)} 年 ${Number(stmt.period.slice(3))} 月帳單` : '帳單'}</h2>
+      <p>共 ${R.length} 筆，${fmt(total)} 元</p>${check}
+      <p>✅ 已經記過 ${hit.length} 筆　⚠️ <b>漏記 ${miss.length} 筆，${fmt(sum(miss.map((r) => r.amount)))} 元</b></p>
+    </div>
+    ${miss.length ? `<h2>漏記的消費</h2>
+    ${miss.map((r) => `<div class="card" style="padding:10px 12px;margin:8px 0">
+      <div style="display:flex;gap:10px;align-items:center">
+        <input type="checkbox" data-stmt-pick="${r.i}" checked>
+        <span style="flex:1;min-width:0">${md(r.date)}${r.applepay ? ' · Apple Pay' : ''}${r.foreign ? ` · 國外 ${esc(r.foreign)}` : ''}${r.fee ? ` · 含手續費 ${r.fee}` : ''}</span>
+        <b class="num">${fmt(r.amount)}</b>
+      </div>
+      ${r.crop ? `<img src="${r.crop.toDataURL()}" alt="" style="display:block;max-width:100%;height:28px;margin:6px 0;background:#fff;border-radius:4px">` : ''}
+      <input class="in" data-stmt-name="${r.i}" value="${esc(r.name)}" placeholder="店名（看上面的截圖）" style="margin:4px 0">
+      ${catSel(r)}
+    </div>`).join('')}
+    <button class="btn" data-act="stmtImport">補進勾選的項目</button>` : '<p class="hint">全部都記過了 👍</p>'}
+    ${hit.length ? `<details style="margin-top:12px"><summary class="hint">已經記過的 ${hit.length} 筆</summary>
+      ${hit.map((r) => `<div class="hint" style="padding:4px 0">${md(r.date)} ${fmt(r.amount)} → ${esc(r.matched.merchant || r.matched.category)}（${esc(SOURCES[r.matched.source] || r.matched.source)}）</div>`).join('')}
+    </details>` : ''}
+    ${stmt.skipped.length ? `<p class="hint">另外有 ${stmt.skipped.length} 筆繳款／退款沒有算進去。</p>` : ''}`;
+}
+
 // ================= 動作 =================
 const actions = {
   tab(el) { state.tab = el.dataset.tab; render(); window.scrollTo(0, 0); },
@@ -623,6 +874,41 @@ const actions = {
     load(state.month, { silent: true });
   },
 
+  openStmt() { openStmt(); },
+  async stmtGmail() {
+    const box = $('#stmtList');
+    box.innerHTML = '<p class="hint">讀取 Gmail…</p>';
+    try {
+      const { statements } = await api('stmtList');
+      box.innerHTML = statements.length ? statements.map((s) => `<button class="tx" data-act="stmtPick" data-id="${s.id}" data-period="${s.period}">
+        <span class="ico">💳</span><span style="min-width:0"><div class="m">${s.period.slice(0, 3)} 年 ${Number(s.period.slice(3))} 月帳單</div><div class="sub">${s.date} 寄出${s.done ? ` · ${s.done} 已對帳` : ''}</div></span>
+        <span class="a">${s.done ? '✓' : '對帳'}</span></button>`).join('') : '<p class="hint">Gmail 裡找不到中信電子帳單</p>';
+    } catch (e) { box.innerHTML = `<p class="hint">讀取失敗：${esc(e.message)}</p>`; }
+  },
+  async stmtPick(el) {
+    if (!$('#stmtPw').value.trim()) return toast('請先輸入 PDF 密碼');
+    try {
+      const f = await api('stmtFile', { id: el.dataset.id });
+      const bin = atob(f.base64), data = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) data[i] = bin.charCodeAt(i);
+      await runStmt(data, el.dataset.period);
+    } catch (e) { toast(`失敗：${e.message}`); }
+  },
+  async stmtImport(el) {
+    const items = $$('[data-stmt-pick]').filter((c) => c.checked).map((c) => {
+      const i = Number(c.dataset.stmtPick), r = stmt.rows[i];
+      const cat = $(`[data-stmt-cat="${i}"]`).value;
+      const name = $(`[data-stmt-name="${i}"]`).value.trim() || '信用卡消費';
+      return { date: r.date, amount: r.amount, merchant: name, category: cat, note: r.foreign ? `國外 ${r.foreign}` : '' };
+    });
+    if (!items.length) return toast('沒有勾選任何項目');
+    el.disabled = true;
+    try {
+      await mutate('stmtImport', { items, period: stmt.period }, `已補進 ${items.length} 筆`);
+      closeSheet();
+    } catch { el.disabled = false; }
+  },
+
   openRecurring(el) { openRecurring(el.dataset.id); },
   async saveRecurring(el) {
     const kind = picked('kind');
@@ -665,6 +951,15 @@ document.addEventListener('input', (e) => {
     updateMine();
   }
   if (t.id === 'recAmt' || t.id === 'recMonths') updateRecForm();
+});
+
+document.addEventListener('change', async (e) => {
+  if (e.target.id !== 'stmtFile' || !e.target.files[0]) return;
+  if (!$('#stmtPw').value.trim()) { toast('請先輸入 PDF 密碼，再選一次檔案'); e.target.value = ''; return; }
+  const data = new Uint8Array(await e.target.files[0].arrayBuffer());
+  const m = e.target.files[0].name.match(/(\d{5})/);
+  e.target.value = '';
+  runStmt(data, m ? m[1] : '');
 });
 
 // 從背景回到 App 時重新讀取（剛用 Apple Pay 付完就會看到）
