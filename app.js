@@ -780,7 +780,7 @@ function renderStmt() {
     const res = stmt.results[i] || {};
     const name = r.hint?.name || r.ocr || res.name || r.merchant || '';
     const category = r.hint?.category || res.category || '';
-    return { ...r, matched: res.matched, name, category, i };
+    return { ...r, matched: res.matched, maybe: res.maybe, name, category, i };
   });
   const miss = R.filter((r) => !r.matched), hit = R.filter((r) => r.matched);
   const total = sum(R.map((r) => r.amount));
@@ -800,10 +800,11 @@ function renderStmt() {
     ${miss.length ? `<h2>漏記的消費</h2>
     ${miss.map((r) => `<div class="card" style="padding:10px 12px;margin:8px 0">
       <div style="display:flex;gap:10px;align-items:center">
-        <input type="checkbox" data-stmt-pick="${r.i}" checked>
+        <input type="checkbox" data-stmt-pick="${r.i}" ${r.maybe ? '' : 'checked'}>
         <span style="flex:1;min-width:0">${md(r.date)}${r.applepay ? ' · Apple Pay' : ''}${r.foreign ? ` · 國外 ${esc(r.foreign)}` : ''}${r.fee ? ` · 含手續費 ${r.fee}` : ''}</span>
         <b class="num">${fmt(r.amount)}</b>
       </div>
+      ${r.maybe ? `<p class="hint" style="margin:6px 0 0;color:var(--warn)">⚠️ 可能已經記過：${md(r.maybe.date)} ${esc(r.maybe.merchant || r.maybe.category)}（記成現金）。如果是同一筆，就不要勾。</p>` : ''}
       ${r.crop ? `<img src="${r.crop.toDataURL()}" alt="" style="display:block;max-width:100%;height:28px;margin:6px 0;background:#fff;border-radius:4px">` : ''}
       <div style="display:flex;gap:6px;align-items:center;margin:4px 0">
         <input class="in" data-stmt-name="${r.i}" value="${esc(r.name)}" placeholder="記帳名稱（看上面的截圖填）" style="margin:0;flex:1;min-width:0;width:auto;padding:8px 10px;font-size:15px">
