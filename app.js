@@ -19,6 +19,13 @@ const sum = (a) => a.reduce((s, x) => s + (Number(x) || 0), 0);
 const pad = (n) => String(n).padStart(2, '0');
 const ymNow = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
 const nowLocal = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+// 記一筆的預設時間：看的是本月就用現在；看的是別的月份就用那個月的最後一天中午
+const defaultAddDate = () => {
+  const now = nowLocal();
+  if (!state.month || state.month === now.slice(0, 7)) return now;
+  const [y, m] = state.month.split('-').map(Number);
+  return `${state.month}-${pad(new Date(y, m, 0).getDate())}T12:00`;
+};
 const toLocalInput = (s) => String(s || '').replace(' ', 'T').slice(0, 16);
 const fromLocalInput = (s) => String(s || '').replace('T', ' ');
 const addMonth = (ym, n) => { let [y, m] = ym.split('-').map(Number); m += n - 1; y += Math.floor(m / 12); m = ((m % 12) + 12) % 12 + 1; return `${y}-${pad(m)}`; };
@@ -379,8 +386,8 @@ function openAdd() {
     <div class="chips" data-group="src">${ADD_SOURCES.map((s, i) => `<button class="chip ${i === 0 ? 'on' : ''}" data-act="pick" data-val="${s}">${SOURCES[s]}</button>`).join('')}</div>
     <label class="f">商店／說明（可不填）</label>
     <input class="in" id="addMerchant" placeholder="例如：停車場、早餐店">
-    <label class="f">時間</label>
-    <input class="in" id="addDate" type="datetime-local" value="${nowLocal()}">
+    <label class="f">時間${state.month !== nowLocal().slice(0, 7) ? `<span class="hint">（正在看 ${monthLabel(state.month)}，預設記在這個月）</span>` : ''}</label>
+    <input class="in" id="addDate" type="datetime-local" value="${defaultAddDate()}">
     <label class="check"><input type="checkbox" id="addSplit"> 這筆是我先付，要跟別人分帳</label>
     <button class="btn" data-act="saveAdd">儲存</button>`);
   setTimeout(() => $('#addAmt')?.focus(), 250);
