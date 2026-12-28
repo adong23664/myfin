@@ -144,7 +144,7 @@ function render() {
 
   if (state.tab === 'settings') { view.innerHTML = settingsView(); return; }
   if (!state.data) { view.innerHTML = header() + `<div class="empty">${state.offline ? '無法連線，請檢查設定' : '載入中…'}</div>`; return; }
-  const v = { home: homeView, list: listView, split: splitView, fixed: fixedView }[state.tab];
+  const v = ({ home: homeView, list: listView, fixed: fixedView }[state.tab]) || homeView;
   view.innerHTML = v();
 }
 
@@ -235,7 +235,7 @@ function homeView() {
     <div class="split3">
       <div>日常消費<b class="num">${fmt(c.variable)}</b></div>
       <div>固定支出<b class="num">${fmt(c.fixed)}</b></div>
-      <div>別人欠你<b class="num">${fmt(c.owed)}</b></div>
+      <div>消費筆數<b class="num">${d.transactions.length}</b></div>
     </div>
   </div>
   ${pendingCard}${catCard}${recentCard}`;
@@ -417,6 +417,16 @@ function findTx(id) {
   return d.transactions.find((t) => t.id === id) || (d.pending || []).find((t) => t.id === id);
 }
 
+// 「我的份額」：刷卡總額裡算進我花費的部分。按「全部／一半／三分之一」快速帶入，也可以直接打數字
+const shareField = (p, amount, share) => `
+    <label class="f">我的份額 <span class="hint">（跟別人分攤時，只算我出的部分）</span></label>
+    <div style="display:flex;gap:6px;align-items:center">
+      <input class="in num" id="${p}Share" inputmode="numeric" placeholder="全部" value="${share && share !== amount ? share : ''}" style="flex:1;min-width:0;width:auto">
+      <button class="chip" data-act="share" data-p="${p}" data-f="1">全部</button>
+      <button class="chip" data-act="share" data-p="${p}" data-f="2">一半</button>
+      <button class="chip" data-act="share" data-p="${p}" data-f="3">⅓</button>
+    </div>`;
+
 function openAdd() {
   openSheet(`
     <h3>記一筆 <button data-close>取消</button></h3>
@@ -428,7 +438,7 @@ function openAdd() {
     <input class="in" id="addMerchant" placeholder="例如：停車場、早餐店">
     <label class="f">時間${state.month !== nowLocal().slice(0, 7) ? `<span class="hint">（正在看 ${monthLabel(state.month)}，預設記在這個月）</span>` : ''}</label>
     <input class="in" id="addDate" type="datetime-local" value="${defaultAddDate()}">
-    <label class="check"><input type="checkbox" id="addSplit"> 這筆是我先付，要跟別人分帳</label>
+    ${shareField('add')}
     <button class="btn" data-act="saveAdd">儲存</button>`);
   setTimeout(() => $('#addAmt')?.focus(), 250);
 }
@@ -436,22 +446,15 @@ function openAdd() {
 function openTx(id) {
   const t = findTx(id);
   if (!t) return;
-  const recv = state.data.receivables.filter((r) => r.txId === id);
-  const splitSec = recv.length ? `
-    <p class="hint">你付了 ${fmt(t.amount)}，自己的份額 <b class="num">${fmt(t.myShare)}</b> 算進花費</p>
-    ${recv.map((r) => `<div class="recv"><span>${esc(r.person)}</span><span style="display:flex;gap:8px;align-items:center"><b class="num">${fmt(r.amount)}</b>
-      ${r.settled ? `<button class="btn small ghost" data-act="settle" data-id="${r.id}" data-v="0" data-tx="${id}">已收 ✓</button>` : `<button class="btn small" data-act="settle" data-id="${r.id}" data-v="1" data-tx="${id}">標記已收</button>`}</span></div>`).join('')}
-    <button class="btn ghost" data-act="openSplit" data-id="${id}">修改分帳</button>`
-    : `<p class="hint">例如 5 個人聚餐你先刷卡，這裡記錄誰要還你多少，花費只算你自己那份。</p>
-    <button class="btn ghost" data-act="openSplit" data-id="${id}">分帳（我先付）</button>`;
   const instSec = t.installmentMonths
     ? `<p class="hint">已轉成 ${t.installmentMonths} 期，每月約 ${fmt(t.amount / t.installmentMonths)} 計入「固定支出」。要取消請到固定支出刪掉那一筆。</p>`
-    : recv.length ? '<p class="hint">已分帳的消費不能轉分期</p>'
+    : t.myShare !== t.amount ? '<p class="hint">有分攤的消費不能轉分期</p>'
     : `<div style="display:flex;gap:8px;align-items:center;margin-top:8px"><input class="in num" id="instMonths" inputmode="numeric" placeholder="期數，例如 12" style="flex:1"><button class="btn small" data-act="installment" data-id="${id}" style="flex:none">轉成分期</button></div>`;
   openSheet(`
     <h3>消費明細 <button data-close>關閉</button></h3>
     <label class="f">金額</label>
     <input class="in num" id="txAmt" inputmode="numeric" value="${t.amount}">
+    ${shareField('tx', t.amount, t.myShare)}
     <label class="f">商店</label>
     <input class="in" id="txMerchant" value="${esc(t.merchant)}">
     <label class="f">分類</label>${catChips(t.status === 'pending' ? '' : t.category)}
@@ -462,7 +465,6 @@ function openTx(id) {
     <input class="in" id="txDate" type="datetime-local" value="${toLocalInput(t.date)}">
     <p class="hint">來源：${esc(SOURCES[t.source] || t.source)}${t.card ? ` · ${esc(t.card)}` : ''}</p>
     <button class="btn" data-act="saveTx" data-id="${id}">儲存</button>
-    <div class="section"><b>分帳</b>${splitSec}</div>
     <div class="section"><b>分期付款</b>${instSec}</div>
     <button class="btn danger" data-act="deleteTx" data-id="${id}">刪除這筆</button>`);
 }
@@ -858,19 +860,24 @@ const actions = {
   },
 
   openAdd() { openAdd(); },
+  share(el) {
+    const p = el.dataset.p, f = Number(el.dataset.f);
+    const total = parseNum($(p === 'add' ? '#addAmt' : '#txAmt').value);
+    if (!total) return toast('先輸入金額');
+    $(`#${p}Share`).value = f === 1 ? '' : Math.round(total / f);
+  },
   async saveAdd(el) {
     const amount = parseNum($('#addAmt').value);
     if (!amount) return toast('請輸入金額');
     el.disabled = true;
-    const wantSplit = $('#addSplit').checked;
+    const share = Math.min(parseNum($('#addShare').value) || amount, amount);
     const payload = {
-      amount, category: picked('cat') || '其他', source: picked('src') || 'cash',
+      amount, myShare: share, category: picked('cat') || '其他', source: picked('src') || 'cash',
       merchant: $('#addMerchant').value.trim(), date: fromLocalInput($('#addDate').value),
     };
     try {
-      const r = await mutate('add', payload, wantSplit ? null : `已記錄 ${fmt(amount)}`);
-      if (wantSplit && findTx(r.tx.id)) openSplit(r.tx.id);
-      else closeSheet();
+      await mutate('add', payload, share !== amount ? `已記錄，我的份額 ${fmt(share)}` : `已記錄 ${fmt(amount)}`);
+      closeSheet();
     } catch { el.disabled = false; }
   },
 
@@ -882,6 +889,7 @@ const actions = {
       amount: parseNum($('#txAmt').value), merchant: $('#txMerchant').value.trim(),
       note: $('#txNote').value.trim(), date: fromLocalInput($('#txDate').value),
     };
+    fields.myShare = Math.min(parseNum($('#txShare').value) || fields.amount, fields.amount);
     if (cat) fields.category = cat;
     el.disabled = true;
     try {
